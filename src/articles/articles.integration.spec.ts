@@ -121,13 +121,42 @@ describe('Articles API - intégration sécurité (JWT Keycloak)', () => {
   });
 
   it('GET /articles reste public et ne retourne que les articles publiés', async () => {
-    await request(app.getHttpServer()).get('/articles').expect(200);
+    const response = await request(app.getHttpServer())
+      .get('/articles')
+      .expect(200);
 
-    expect(prisma.article.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { status: ArticleStatus.PUBLISHED },
-      }),
-    );
+    expect(response.body).toEqual({ items: [], nextCursor: null });
+    expect(prisma.article.findMany).toHaveBeenCalledWith({
+      where: { status: ArticleStatus.PUBLISHED },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 21,
+    });
+  });
+
+  it('refuse une taille de page supérieure à 100', async () => {
+    await request(app.getHttpServer()).get('/articles?limit=101').expect(400);
+
+    expect(prisma.article.findMany).not.toHaveBeenCalled();
+  });
+
+  it('limite les lectures publiques à 120 requêtes par minute et par IP', async () => {
+    const clientIp = '203.0.113.12';
+
+    for (let requestNumber = 0; requestNumber < 120; requestNumber += 1) {
+      await request(app.getHttpServer())
+        .get('/articles')
+        .set('X-Forwarded-For', clientIp)
+        .expect(200);
+    }
+
+    await request(app.getHttpServer())
+      .get('/articles')
+      .set('X-Forwarded-For', clientIp)
+      .expect(429);
+    await request(app.getHttpServer())
+      .get('/articles')
+      .set('X-Forwarded-For', '203.0.113.13')
+      .expect(200);
   });
 
   it('POST /articles refuse une requête sans jeton', async () => {
@@ -214,6 +243,37 @@ describe('Articles API - intégration sécurité (JWT Keycloak)', () => {
       'article.submitted',
       expect.objectContaining({ articleId: 'art-1', sellerId: 'seller-42' }),
     );
+  });
+
+  it('limite les publications à 10 par minute et par vendeur', async () => {
+    const sellerToken = await signToken(trustedKey, {
+      sub: 'seller-rate-limit',
+      roles: ['vendeur'],
+    });
+
+    for (let requestNumber = 0; requestNumber < 10; requestNumber += 1) {
+      await request(app.getHttpServer())
+        .post('/articles')
+        .set('Authorization', `Bearer ${sellerToken}`)
+        .send(VALID_ARTICLE)
+        .expect(201);
+    }
+
+    await request(app.getHttpServer())
+      .post('/articles')
+      .set('Authorization', `Bearer ${sellerToken}`)
+      .send(VALID_ARTICLE)
+      .expect(429);
+
+    const otherSellerToken = await signToken(trustedKey, {
+      sub: 'seller-rate-limit-other',
+      roles: ['vendeur'],
+    });
+    await request(app.getHttpServer())
+      .post('/articles')
+      .set('Authorization', `Bearer ${otherSellerToken}`)
+      .send(VALID_ARTICLE)
+      .expect(201);
   });
 
   it('GET /articles?status=published reste accessible sans authentification', async () => {

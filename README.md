@@ -30,7 +30,9 @@ Flux principal :
 |---|---|---|---|
 | `POST` | `/articles` | Crée un article (statut `draft`), publie `article.submitted` | Vendeur |
 | `GET` | `/articles/:id` | Détail d'un article (reflète le statut après contrôle) | Vendeur |
-| `GET` | `/articles?status=published` | Catalogue public des articles publiés | Public |
+| `GET` | `/articles?status=published&limit=20&cursor=…` | Page du catalogue public (`limit` 1–100, défaut 20) | Public |
+
+La réponse du catalogue contient `items` et `nextCursor`. Réutilisez `nextCursor` comme paramètre `cursor` pour demander la page suivante ; il vaut `null` à la dernière page.
 
 ## Backlog (US concernées)
 
@@ -57,6 +59,10 @@ npm run test          # tests unitaires
 npm run test:e2e       # tests d'acceptation (Supertest)
 npm run test:cov       # couverture
 ```
+
+## Protection contre les abus
+
+L'API limite `POST /articles` à 10 publications par minute et par vendeur, et `GET /articles` à 120 requêtes par minute et par IP. Elle fait confiance à un proxy inverse (Ingress NGINX) pour déterminer l'IP cliente ; ne l'exposez pas directement sur Internet. Le stockage des compteurs est en mémoire : avant de faire tourner plusieurs réplicas, configurez un stockage partagé pour les limites.
 
 ## Documentation liée
 

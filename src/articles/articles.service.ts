@@ -1,6 +1,12 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
 import { ArticleStatus } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 import { lastValueFrom } from 'rxjs';
 import { MODERATION_BUS } from '../messaging/messaging.module';
 import { PrismaService } from '../prisma/prisma.service';
@@ -63,10 +69,45 @@ export class ArticlesService {
     return count;
   }
 
-  findPublished() {
-    return this.prisma.article.findMany({
-      where: { status: ArticleStatus.PUBLISHED },
-      orderBy: { createdAt: 'desc' },
+  async findPublished(limit: number, cursor?: string) {
+    const cursorArticle = cursor
+      ? await this.prisma.article.findUnique({
+          where: { id: cursor },
+          select: { id: true, createdAt: true, status: true },
+        })
+      : null;
+
+    if (
+      cursor &&
+      (!cursorArticle || cursorArticle.status !== ArticleStatus.PUBLISHED)
+    ) {
+      throw new BadRequestException('Curseur de pagination invalide');
+    }
+
+    const where: Prisma.ArticleWhereInput = {
+      status: ArticleStatus.PUBLISHED,
+    };
+    if (cursorArticle) {
+      where.OR = [
+        { createdAt: { lt: cursorArticle.createdAt } },
+        {
+          createdAt: cursorArticle.createdAt,
+          id: { lt: cursorArticle.id },
+        },
+      ];
+    }
+
+    const articles = await this.prisma.article.findMany({
+      where,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
     });
+    const hasMore = articles.length > limit;
+    const items = articles.slice(0, limit);
+
+    return {
+      items,
+      nextCursor: hasMore ? items[items.length - 1].id : null,
+    };
   }
 }

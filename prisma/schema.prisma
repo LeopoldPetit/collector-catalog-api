@@ -28,5 +28,6 @@ model Article {
   updatedAt     DateTime      @updatedAt
 
   @@index([status])
+  @@index([status, createdAt, id])
   @@index([sellerId])
 }
