@@ -60,6 +60,24 @@ npm run test:e2e       # tests d'acceptation (Supertest)
 npm run test:cov       # couverture
 ```
 
+## Contrôles avant commit
+
+Installer Python 3 et [pipx](https://pipx.pypa.io/stable/installation/), puis,
+à la racine de ce clone :
+
+```bash
+pipx install pre-commit  # une seule fois
+pre-commit install
+pre-commit run --all-files  # contrôle manuel facultatif
+```
+
+Le hook contrôle automatiquement les fichiers indexés et bloque le commit en
+cas d'échec. Si un contrôle corrige un fichier, vérifier la correction,
+l'indexer avec `git add` et relancer le commit. Installer le hook dans chaque
+clone. Il vérifie les espaces, fins de fichier et de ligne, la syntaxe YAML,
+la taille des fichiers, les marqueurs de conflit et les clés privées ; il ne
+remplace pas le lint, les tests ou la CI.
+
 ## Protection contre les abus
 
 L'API limite `POST /articles` à 10 publications par minute et par vendeur, et `GET /articles` à 120 requêtes par minute et par IP. Elle fait confiance à un proxy inverse (Ingress NGINX) pour déterminer l'IP cliente ; ne l'exposez pas directement sur Internet. Le stockage des compteurs est en mémoire : avant de faire tourner plusieurs réplicas, configurez un stockage partagé pour les limites.
